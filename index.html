@@ -55,6 +55,33 @@
         <div id="curveKey" class="chart-key zeta-key"></div>
         <canvas id="fcurve" role="img" aria-label="Zeros of the zeta functions of a Fermat curve over finite fields. On the left, each prime's zeros lie exactly on a circle whose radius is the square root of the prime. On the right, the number of points on the curve minus p plus one stays inside the bound that those circles force."></canvas>
       </figure>
+      <!-- inside the stage column so it stays on show in full screen; drag it by its title bar -->
+      <div id="cryptoPop" class="pop" role="dialog" aria-labelledby="cryptoTitle" hidden>
+        <div id="cryptoHead" class="pop-head">
+          <h2 id="cryptoTitle">Primes in cryptography</h2>
+          <button id="cryptoClose" type="button" aria-label="Close the notes">&times;</button>
+        </div>
+        <div class="pop-body">
+          <p>RSA, Diffie-Hellman and elliptic-curve cryptography all rest on primes and the numbers mod a prime. Shor’s algorithm, on a large enough quantum computer, breaks all three, which is why the NSA’s CNSA 2.0 moves to post-quantum algorithms. The new ones still work mod a prime, chosen for the opposite reason.</p>
+
+          <h3>Safe primes: what p − 1 decides</h3>
+          <p>The hardest part of a discrete log mod p is the largest prime factor of p − 1, which is the prime p hangs from in this tree. If every factor of p − 1 is small (a low parent), the Pohlig–Hellman attack breaks Diffie-Hellman mod p, and Pollard’s p − 1 method factors any RSA key that uses p. A safe prime p = 2q + 1 hangs straight from the large prime q. The Diffie-Hellman groups in RFC 3526 use safe primes, and CNSA 1.0 asks for at least 3,072 bits. The tree lights every safe prime in range. The deepest line below 8,192 ends in five safe primes in a row, each twice the one before plus 1: 179 → 359 → 719 → 1439 → 2879.</p>
+
+          <h3>Elliptic curves</h3>
+          <p>ECDH and ECDSA on P-384 count points on a curve mod a 384-bit prime. Hasse’s bound keeps that count within 2√p of p + 1. “Show Fermat curves over finite fields” checks the same bound, 2g√p, and x³ + y³ = 1 is itself an elliptic curve.</p>
+
+          <h3>Finding RSA primes</h3>
+          <p>An RSA-3072 key multiplies two random 1,536-bit primes. Li(x) says about one 1,536-bit number in 1,065 is prime, so a random search finds one quickly. “Plot π(x) against Li(x)” shows how close that estimate is.</p>
+
+          <h3>Named primes</h3>
+          <table class="pop-table">
+            <thead><tr><th scope="col">Prime</th><th scope="col">Where it’s used</th><th scope="col">p − 1</th><th scope="col"><span class="sr-only">Show in the tree</span></th></tr></thead>
+            <tbody id="cryptoRows"></tbody>
+          </table>
+          <p>The lattice standards ML-KEM, ML-DSA and Falcon multiply polynomials with the number-theoretic transform, a fast Fourier transform mod q that needs 2ᵏ-th roots of unity. Those exist only when q is one more than a multiple of 2ᵏ, so these moduli all have a large power of 2 in q − 1. “Chart only the primes ≡ 1 mod q”, under the L-function stack, lights the same family.</p>
+          <p class="pop-src">Source: NSA, <cite>Immediate Actions to Push Toward Post-Quantum</cite>, December 2026, and its CNSA 1.0 and 2.0 tables.</p>
+        </div>
+      </div>
     </div>
 
     <aside class="side">
@@ -100,6 +127,17 @@
         <input id="quarticToggle" type="checkbox">
         <span>Only primes where 2 is a 4th power (p = x² + 64y²)</span>
       </label>
+
+      <div class="card waves">
+        <label class="check">
+          <input id="cryptoToggle" type="checkbox">
+          <span>Only primes used in cryptography</span>
+        </label>
+        <div id="cryptoBtns" class="crypto-btns" hidden>
+          <button id="cryptoOthers" class="ghost small" type="button" aria-pressed="false">Show the non-crypto primes</button>
+          <button id="cryptoOpen" class="ghost small" type="button" hidden>Show the notes on these primes</button>
+        </div>
+      </div>
 
       <div class="card waves">
         <label class="check">
@@ -293,6 +331,7 @@
       <li><strong>Primes that divide a Fermat number.</strong> A prime p divides Fₙ exactly when 2 has order 2ⁿ⁺¹ mod p. “Only primes that divide a Fermat number” lights the few that do: eleven below 5,000,000, five of them the Fermat primes. The L-functions see how many candidates there are, but every character takes the value 1 on all of them, so nothing in the stack tells 641, which divides F₅, from the thousands of candidates that divide nothing.</li>
       <li><strong>Is 2 a 4th power?</strong> The stack reads only a prime’s remainder, and all candidates share one. The next dimension up reads how 2 itself behaves mod p. Gauss showed that for p one more than a multiple of 8, 2 is a 4th power mod p exactly when p = x² + 64y²; “Only primes where 2 is a 4th power” lights those primes, half of them. With it on, tapping a prime shows its form and the order of 2, the smallest power of 2 that leaves remainder 1.</li>
       <li><strong>Narrowing the candidates.</strong> A prime divides Fₙ exactly when the order of 2 is 2ⁿ⁺¹. “Narrow down the primes that could divide a Fermat number” applies that in three steps. First, p is one more than a multiple of 2ⁿ⁺², which the stack counts. Second, the power-of-2 part of the order is 2ⁿ⁺¹, one law of the kind Gauss found, which about a third pass. Third, the odd part of the order is 1, a separate test for every odd prime dividing p − 1. For F₅, up to 5,000,000, that goes 5,460, then 1,840, then one prime: 641.</li>
+      <li><strong>Primes in cryptography.</strong> “Only primes used in cryptography” lights the safe primes p = 2q + 1, which Diffie-Hellman relies on, and named primes from RSA and the post-quantum standards, such as 3329, the modulus of ML-KEM. A popup you can drag explains why the largest prime factor of p − 1, the prime each one hangs from, matters for security.</li>
       <li><strong>Spokes from 2.</strong> Only Fermat primes (3, 5, 17, 257, 65537) hang straight from 2, because their p − 1 is a power of 2.</li>
     </ul>
   </section>

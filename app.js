@@ -45,6 +45,7 @@
     zetaWrap: $('zetaWrap'), zetaKey: $('zetaKey'), zplane: $('zplane'),
     fdivToggle: $('fdivToggle'), quarticToggle: $('quarticToggle'), funnelToggle: $('funnelToggle'), funnelRow: $('funnelRow'), funnelN: $('funnelN'), funnelSteps: $('funnelSteps'), stackToggle: $('stackToggle'), stackRow: $('stackRow'), stackQ: $('stackQ'), sh: $('sh'), shOut: $('shOut'),
     progToggle: $('progToggle'), progLabel: $('progLabel'), stackCheck: $('stackCheck'), stackOut: $('stackOut'), stackWrap: $('stackWrap'), stackKey: $('stackKey'), lstack: $('lstack'),
+    cryptoToggle: $('cryptoToggle'), cryptoOpen: $('cryptoOpen'), cryptoOthers: $('cryptoOthers'), cryptoBtns: $('cryptoBtns'), cryptoPop: $('cryptoPop'), cryptoHead: $('cryptoHead'), cryptoClose: $('cryptoClose'), cryptoRows: $('cryptoRows'),
     curveToggle: $('curveToggle'), curveRow: $('curveRow'), curveM: $('curveM'), curveWrap: $('curveWrap'), curveKey: $('curveKey'), fcurve: $('fcurve')
   };
   var cctx = ui.chart.getContext('2d'), zctx = ui.zplane.getContext('2d'), kctx = ui.lstack.getContext('2d'), fctx = ui.fcurve.getContext('2d');
@@ -165,6 +166,19 @@
   var wholeLines = false;                        /* one line through all the primes in ascending order, instead of the edges */
   var fermatOnly = false;                        /* light only the primes that divide a Fermat number */
   var quarticOn = false;                         /* light the primes p = x² + 64y², where 2 is a 4th power */
+  var cryptoOn = false;                          /* light the safe primes and the named primes from cryptography */
+  var cryptoOthers = false;                      /* with cryptoOn, light every other prime instead */
+  /* primes cryptography names outright; tag is what the highlight list shows beside each */
+  var CRYPTO = [
+    { p: 3, tag: 'RSA e = 3', use: 'The first RSA public exponent, now avoided. F₀, a Fermat prime' },
+    { p: 17, tag: 'RSA e = 17', use: 'An RSA public exponent. F₂ = 2⁴ + 1' },
+    { p: 65537, tag: 'RSA e = 65537', use: 'The usual RSA public exponent, F₄ = 2¹⁶ + 1: two 1 bits, so encrypting takes 16 squarings and one multiply' },
+    { p: 3329, tag: 'ML-KEM', use: 'ML-KEM (FIPS 203), the CNSA 2.0 key exchange. 17 is a 256th root of unity mod 3329' },
+    { p: 7681, tag: 'Kyber, round 1', use: 'The modulus of Kyber, ML-KEM’s first version, before it moved to 3329' },
+    { p: 12289, tag: 'Falcon', use: 'Falcon (FN-DSA) signatures, and the NewHope key exchange' },
+    { p: 8380417, tag: 'ML-DSA', use: 'ML-DSA (FIPS 204), the CNSA 2.0 signature. 2²³ − 2¹³ + 1' }
+  ];
+  var safeCache = null;                          /* { T, list } for the tree the safe primes were found in */
   var funnelOn = false, funnelN = 5, funnelStep = 1;   /* narrow the candidates for a factor of F_funnelN, in three steps */
   var stackOn = false, stackK = 4, stackTop = 40, progOn = false;   /* the L-functions mod 2^stackK, and the chart of primes ≡ 1 mod it */
   var curveOn = false, curveM = 4;               /* Fermat curves x^m + y^m = 1 over finite fields */
@@ -1101,7 +1115,13 @@
   }
   function syncFunnel() {
     ui.funnelRow.hidden = !funnelOn;
-    ui.funnelToggle.checked = funnelOn; ui.quarticToggle.checked = quarticOn; ui.fdivToggle.checked = fermatOnly; ui.rootToggle.checked = rootP === 2;
+    ui.funnelToggle.checked = funnelOn; ui.quarticToggle.checked = quarticOn; ui.fdivToggle.checked = fermatOnly; ui.cryptoToggle.checked = cryptoOn;
+    if (!cryptoOn) ui.cryptoPop.hidden = true;
+    ui.cryptoOpen.hidden = !cryptoOn || !ui.cryptoPop.hidden;
+    if (!cryptoOn) cryptoOthers = false;
+    ui.cryptoBtns.hidden = !cryptoOn;
+    ui.cryptoOthers.setAttribute('aria-pressed', String(cryptoOthers));
+    ui.cryptoOthers.textContent = cryptoOthers ? 'Show the crypto primes' : 'Show the non-crypto primes'; ui.rootToggle.checked = rootP === 2;
     ui.funnelN.value = funnelN;
     if (!funnelOn) return;
     var fd = funnelData(), md = Math.pow(2, funnelN + 2), half = Math.pow(2, funnelN + 1);
@@ -1120,6 +1140,7 @@
     if (kind !== 'root') rootP = 0;
     if (kind !== 'fdiv') fermatOnly = false;
     if (kind !== 'quartic') quarticOn = false;
+    if (kind !== 'crypto') cryptoOn = false;
     if (kind !== 'funnel') funnelOn = false;
     sel = -1; clearNear();
   }
@@ -2121,6 +2142,34 @@
     if (ui.quarticToggle.checked) { onlyHighlight('quartic'); quarticOn = true; } else quarticOn = false;
     applyRoot(); syncFunnel(); writeHash(); schedule();
   });
+  ui.cryptoToggle.addEventListener('change', function () {
+    if (ui.cryptoToggle.checked) { onlyHighlight('crypto'); cryptoOn = true; } else cryptoOn = false;
+    applyRoot(); syncFunnel(); if (cryptoOn) openPop(); writeHash(); schedule();
+  });
+  ui.cryptoOpen.addEventListener('click', function () { openPop(); ui.cryptoClose.focus(); });
+  ui.cryptoClose.addEventListener('click', closePop);
+  ui.cryptoOthers.addEventListener('click', function () {
+    cryptoOthers = !cryptoOthers; sel = -1; clearNear();
+    applyRoot(); syncFunnel(); writeHash(); schedule();
+  });
+  ui.cryptoPop.addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.stopPropagation(); closePop(); } });
+  ui.cryptoRows.addEventListener('click', function (e) {
+    var b = e.target.closest('button');
+    if (b) { focusPrime(+b.dataset.p); schedule(); }
+  });
+  (function () {                                 /* drag the popup by its title bar */
+    var drag = null;
+    ui.cryptoHead.addEventListener('pointerdown', function (e) {
+      if (e.button !== 0 || e.target.closest('button')) return;
+      var r = ui.cryptoPop.getBoundingClientRect();
+      drag = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top };
+      ui.cryptoHead.setPointerCapture(e.pointerId); ui.cryptoPop.classList.add('dragging'); e.preventDefault();
+    });
+    ui.cryptoHead.addEventListener('pointermove', function (e) { if (drag && e.pointerId === drag.id) placePop(e.clientX - drag.dx, e.clientY - drag.dy); });
+    function end(e) { if (drag && e.pointerId === drag.id) { drag = null; ui.cryptoPop.classList.remove('dragging'); } }
+    ui.cryptoHead.addEventListener('pointerup', end); ui.cryptoHead.addEventListener('pointercancel', end);
+    window.addEventListener('resize', function () { if (!ui.cryptoPop.hidden) placePop(parseFloat(ui.cryptoPop.style.left), parseFloat(ui.cryptoPop.style.top)); });
+  })();
   ui.funnelToggle.addEventListener('change', function () {
     if (ui.funnelToggle.checked) { onlyHighlight('funnel'); funnelOn = true; } else funnelOn = false;
     applyRoot(); syncFunnel(); writeHash(); schedule();
@@ -2465,6 +2514,55 @@
     say(fmt(v) + ' isn’t prime. Showing the closest primes, ' + fmt(lo) + ' and ' + fmt(hi) + '.', true);
   }
 
+  /* the named primes in this tree, in order, then every safe prime p = 2q + 1 (p − 1 = 2q, so p hangs from q) */
+  function cryptoList() {
+    if (safeCache && safeCache.T === T) return safeCache;
+    var list = [], tag = {}, k, q;
+    CRYPTO.forEach(function (c) { if (c.p <= T.N) { k = T.idx[c.p]; list.push(k); tag[k] = c.tag; } });
+    var named = list.length;
+    for (k = 2; k < T.n; k++) { q = (T.P[k] - 1) / 2; if (T.idx[q] >= 0 && !tag[k]) list.push(k); }
+    safeCache = { T: T, list: list, tag: tag, named: named };
+    return safeCache;
+  }
+  /* p − 1 written as primes, by trial division, for primes that may lie past the tree */
+  function factorText(v) {
+    var out = [], q, e;
+    for (q = 2; q * q <= v; q++) { for (e = 0; v % q === 0; e++) v /= q; if (e) out.push(q + sup(e)); }
+    if (v > 1) out.push(String(v));
+    return out.join(' · ');
+  }
+  function buildCryptoRows() {
+    ui.cryptoRows.textContent = '';
+    CRYPTO.forEach(function (c) {
+      var tr = document.createElement('tr'), b = document.createElement('button');
+      [String(fmt(c.p)), c.use, factorText(c.p - 1)].forEach(function (t) { var td = document.createElement('td'); td.textContent = t; tr.appendChild(td); });
+      var td = document.createElement('td');
+      if (c.p <= TREE_MAX) {
+        b.type = 'button'; b.textContent = 'Show'; b.dataset.p = c.p; b.setAttribute('aria-label', 'Show ' + c.p + ' in the tree');
+        td.appendChild(b);
+      } else td.textContent = 'Past the tree';
+      tr.appendChild(td);
+      ui.cryptoRows.appendChild(tr);
+    });
+  }
+  /* the popup opens at the top right of the screen, and is kept on screen when moved or when the window shrinks */
+  function placePop(x, y) {
+    var r = ui.cryptoPop.getBoundingClientRect(), vw = document.documentElement.clientWidth, vh = window.innerHeight;
+    x = Math.max(8, Math.min(x, vw - r.width - 8)); y = Math.max(8, Math.min(y, vh - Math.min(r.height, 48) - 8));
+    ui.cryptoPop.style.left = x + 'px'; ui.cryptoPop.style.top = y + 'px';
+  }
+  function openPop() {
+    var was = ui.cryptoPop.hidden;
+    ui.cryptoPop.hidden = false; ui.cryptoOpen.hidden = true;
+    if (was && !ui.cryptoPop.style.left) placePop(document.documentElement.clientWidth, 16);
+    else placePop(parseFloat(ui.cryptoPop.style.left), parseFloat(ui.cryptoPop.style.top));
+  }
+  function closePop() {
+    var inside = ui.cryptoPop.contains(document.activeElement);
+    ui.cryptoPop.hidden = true; ui.cryptoOpen.hidden = !cryptoOn;
+    if (inside) (cryptoOn ? ui.cryptoOpen : ui.cryptoToggle).focus();
+  }
+
   /* a root outside this tree (not prime, or past the range) leaves every prime lit */
   function applyRoot() {
     var i = rootP >= 2 && rootP % 1 === 0 && rootP <= T.N ? T.idx[rootP] : -1, plain = function (k) { return String(T.P[k]); };
@@ -2478,6 +2576,17 @@
         { list: fd.steps[2], label: 'Divides ' + fn, note: 'The order of 2 is exactly ' + fmt(half) + ', so 2 to the power ' + fmt(half / 2) + ' is −1 mod p', item: plain }][funnelStep];
     }
     else if (quarticOn) hl = { list: T.quartic, label: '2 is a 4th power: p = x² + 64y²', note: 'Half of the ' + fmt(T.mod8) + ' primes one more than a multiple of 8 (Gauss)', item: plain };
+    else if (cryptoOn && cryptoOthers) {
+      var cs = new Uint8Array(T.n), rest = [];
+      cryptoList().list.forEach(function (k) { cs[k] = 1; });
+      for (var r = 0; r < T.n; r++) if (!cs[r]) rest.push(r);
+      hl = { list: rest, label: 'Primes not used in cryptography', note: 'Every prime here that isn’t a safe prime or one of the named primes', item: plain };
+    }
+    else if (cryptoOn) {
+      var cl = cryptoList();
+      hl = { list: cl.list, label: 'Primes in cryptography', note: fmt(cl.named) + ' named here, then ' + fmt(cl.list.length - cl.named) +
+             ' safe primes p = 2q + 1, which hang straight from q', item: function (k) { return cl.tag[k] ? T.P[k] + ' (' + cl.tag[k] + ')' : String(T.P[k]); } };
+    }
     else if (fermatOnly) hl = { list: T.fdivList, label: 'Dividing a Fermat number', note: 'p divides Fₙ when 2 has order 2ⁿ⁺¹ mod p',
                            item: function (k) { return T.P[k] + ' | F' + sub(T.fdiv[k] - 1); } };
     else if (progOn && stackOn) hl = { list: progData().list, label: 'One more than a multiple of ' + (1 << stackK),
@@ -2485,7 +2594,7 @@
     else if (i >= 0) hl = { list: T.kids[i], label: 'Hanging directly from ' + rootP, note: rootP === 2 ? 'Fermat primes: p − 1 is a power of 2' : '', item: plain };
     if (!hl) return;
     marked = new Uint8Array(T.n);
-    if (!funnelOn && !quarticOn && !fermatOnly && !(progOn && stackOn) && i >= 0) marked[i] = 1;
+    if (!funnelOn && !quarticOn && !cryptoOn && !fermatOnly && !(progOn && stackOn) && i >= 0) marked[i] = 1;
     hl.list.forEach(function (k) { marked[k] = 1; });
   }
 
@@ -2696,6 +2805,7 @@
       (curveOn ? '&curve=' + curveM : params.get('curve') ? '&curve=0' : '') +
       (fermatOnly ? '&fdiv=1' : params.get('fdiv') ? '&fdiv=0' : '') +
       (quarticOn ? '&quartic=1' : params.get('quartic') ? '&quartic=0' : '') +
+      (cryptoOn ? '&crypto=' + (cryptoOthers ? 'others' : '1') : params.get('crypto') ? '&crypto=0' : '') +
       (funnelOn ? '&narrow=' + funnelN + (funnelStep > 1 ? '&step=' + funnelStep : '') : params.get('narrow') ? '&narrow=0' : '');
     try { window.history.replaceState(null, '', '#' + h); } catch (e) { /* sandboxed */ }
   }
@@ -2742,10 +2852,14 @@
   var startNarrow = +(hp.get('narrow') || params.get('narrow') || 0), startStep = +(hp.get('step') || params.get('step') || 1);
   funnelOn = startNarrow >= 2 && startNarrow <= 12 && startNarrow % 1 === 0;
   if (funnelOn) { funnelN = startNarrow; funnelStep = startStep === 2 || startStep === 3 ? startStep : 1; }
-  /* one highlight at a time: the narrowing first, then 4th powers, then Fermat divisors, then the root */
-  if (funnelOn) quarticOn = fermatOnly = false;
-  if (quarticOn) fermatOnly = false;
-  if (funnelOn || quarticOn || fermatOnly) rootP = 0;
+  /* one highlight at a time: the narrowing first, then 4th powers, then cryptography, then Fermat divisors, then the root */
+  var startCrypto = hp.get('crypto') || params.get('crypto');
+  cryptoOn = startCrypto === '1' || startCrypto === 'others';
+  cryptoOthers = startCrypto === 'others';
+  if (funnelOn) quarticOn = cryptoOn = cryptoOthers = fermatOnly = false;
+  if (quarticOn) cryptoOn = cryptoOthers = fermatOnly = false;
+  if (cryptoOn) fermatOnly = false;
+  if (funnelOn || quarticOn || cryptoOn || fermatOnly) rootP = 0;
   var startZeta = +(hp.get('zeta') || params.get('zeta') || 0);
   zetaPlane = startZeta >= 30;
   if (zetaPlane) zetaTop = Math.min(390, Math.round(startZeta / 10) * 10);
@@ -2754,6 +2868,7 @@
   T = build(bound > BigInt(TREE_MAX) ? TREE_MAX : Number(bound)); cnt = new Uint32Array(T.n);
   applyRoot();
   ui.rootToggle.checked = rootP === 2;
+  buildCryptoRows();
   syncFunnel();
   ui.fillToggle.checked = fillFans;
   ui.ringToggle.checked = ringsByValue;
@@ -2773,6 +2888,7 @@
   showZeta();
   showStack();
   showCurve();
+  if (cryptoOn) openPop();
 
   var startOk = startP >= 2 && startP % 1 === 0 && startP <= TREE_MAX;
   if (startOk && isPrime(startP)) focusPrime(startP);

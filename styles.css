@@ -169,3 +169,25 @@ body.embed .wrap { padding: 12px; }
   #zin, #zout { display: none; }
   .zoom button { width: 36px; height: 36px; font-size: 16px; }
 }
+
+/* the cryptography notes: a popup that stays out of the way and moves by its title bar */
+.pop { position: fixed; z-index: 20; width: min(440px, calc(100vw - 24px)); max-height: min(70vh, 640px); display: flex; flex-direction: column; border: 1px solid var(--line-2); border-radius: 12px; background: var(--panel); color: var(--ink); box-shadow: 0 18px 60px rgba(0, 0, 0, 0.45); text-align: left; }
+.pop[hidden] { display: none; }
+.pop-head { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 16px; border-bottom: 1px solid var(--line); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.pop.dragging .pop-head { cursor: grabbing; }
+.pop-head h2 { flex: 1; margin: 0; font-family: var(--serif); font-weight: 500; font-size: 18px; }
+.pop-head button { width: 36px; min-height: 36px; padding: 0; border-color: transparent; font-size: 20px; line-height: 1; color: var(--ink-2); }
+.pop-body { overflow: auto; padding: 4px 16px 14px; font-size: 13px; line-height: 1.55; color: var(--ink-2); }
+.pop-body h3 { margin: 14px 0 2px; font-size: 13px; font-weight: 600; color: var(--ink); }
+.pop-body p { margin: 8px 0 0; }
+.pop-table { width: 100%; margin-top: 8px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.pop-table th { font-weight: 500; font-size: 12px; color: var(--muted); text-align: left; padding: 4px 6px 4px 0; }
+.pop-table td { padding: 5px 6px 5px 0; border-top: 1px solid var(--line); vertical-align: top; }
+.pop-table td:first-child { color: var(--accent); white-space: nowrap; }
+.pop-table button { min-height: 28px; padding: 1px 8px; font-size: 12px; color: var(--ink-2); }
+.pop-src { font-size: 12px; color: var(--muted); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.crypto-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.crypto-btns[hidden] { display: none; }
+.crypto-btns .small { margin-top: 0; }
+#cryptoOthers[aria-pressed="true"] { border-color: var(--accent); color: var(--ink); }
