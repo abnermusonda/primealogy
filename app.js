@@ -37,7 +37,7 @@
     chainLabel: $('chainLabel'), chain: $('chain'), detail: $('detail'), find: $('find'), q: $('q'), qerr: $('qerr'),
     rootToggle: $('rootToggle'), boundForm: $('boundForm'), bound: $('bound'), bounderr: $('bounderr'),
     runBar: $('runBar'), runStatus: $('runStatus'), stop: $('stop'), stats: $('stats'), legend: $('legend'), theme: $('theme'),
-    fillToggle: $('fillToggle'), ringToggle: $('ringToggle'), zin: $('zin'), zout: $('zout'), zreset: $('zreset'), zfull: $('zfull'),
+    fillToggle: $('fillToggle'), ringToggle: $('ringToggle'), linearToggle: $('linearToggle'), zin: $('zin'), zout: $('zout'), zreset: $('zreset'), zfull: $('zfull'),
     lineToggle: $('lineToggle'), planeToggle: $('planeToggle'), planeRow: $('planeRow'), solidToggle: $('solidToggle'), solidRow: $('solidRow'), crossToggle: $('crossToggle'), pathToggle: $('pathToggle'), pathRow: $('pathRow'), soundToggle: $('soundToggle'), soundRow: $('soundRow'), soundSrc: $('soundSrc'),
     soundDevRow: $('soundDevRow'), soundDev: $('soundDev'), soundFile: $('soundFile'), soundPlayer: $('soundPlayer'), soundGain: $('soundGain'), soundGainOut: $('soundGainOut'), soundNote: $('soundNote'), crossRow: $('crossRow'), crossNote: $('crossNote'),piToggle: $('piToggle'), waveToggle: $('waveToggle'), gapToggle: $('gapToggle'), zeroRow: $('zeroRow'), zeros: $('zeros'), zeroOut: $('zeroOut'),
     chartWrap: $('chartWrap'), chartKey: $('chartKey'), chart: $('pichart'), psiToggle: $('psiToggle'),
@@ -150,6 +150,8 @@
   var rootP = 0, marked = null;                  /* root=p filter, and a per-prime "stay bright" flag */
   var genSel = null;                             /* generations on show as { g: 1 }; null means all */
   var ringsByValue = false;                      /* ring radius follows a generation's largest prime itself, not its log */
+  var linearR = false;                           /* each prime's distance from the center follows its value, not its log */
+  var RAD = null;                                /* each prime's distance from the center, in tree units (the rim is T.exp) */
   var fillFans = true;                           /* shade the sheet between each parent's children */
   var oneSolid = false;                          /* draw the primes as one solid, their convex hull, in place of everything else */
   var fillPlanes = false;                        /* shade the triangle of every three primes in a row on that line */
@@ -293,6 +295,8 @@
   /* ---------- geometry ---------- */
 
   function layerZ(g) { return (g - T.maxGen / 2) * layerGap; }
+  /* distance from the center, in tree units, for a point at log₂ v: v itself on the log scale, or in proportion to 2^v */
+  function radOf(v) { return linearR ? T.exp * Math.pow(2, v) / T.N : v; }
 
   function layout() {
     var w = stage.clientWidth, h = stage.clientHeight || w;
@@ -310,12 +314,14 @@
 
     WX = new Float64Array(T.n); WY = new Float64Array(T.n); WZ = new Float64Array(T.n);
     SX = new Float64Array(T.n); SY = new Float64Array(T.n); SP = new Float64Array(T.n);
-    for (var i = 0; i < T.n; i++) {
-      var r = i ? T.lg[i] * unit : 0;
+    RAD = new Float64Array(T.n);
+    for (var i = 1; i < T.n; i++) RAD[i] = radOf(T.lg[i]);
+    for (i = 0; i < T.n; i++) {
+      var r = RAD[i] * unit;
       WX[i] = r * Math.cos(T.ang[i]); WY[i] = r * Math.sin(T.ang[i]); WZ[i] = layerZ(T.gen[i]);
     }
     PA = new Float32Array(T.n); PR = new Float32Array(T.n);
-    for (i = 0; i < T.n; i++) { var j = i ? T.par[i] : 0; PA[i] = T.ang[j]; PR[i] = j ? T.lg[j] * unit : 0; }
+    for (i = 0; i < T.n; i++) { var j = i ? T.par[i] : 0; PA[i] = T.ang[j]; PR[i] = RAD[j] * unit; }
     edgeSegs = T.n > 20000 ? 5 : T.n > 3000 ? 8 : 12;
     stride = (edgeSegs + 1) * 3;
     E = new Float32Array(T.n * stride);
@@ -328,7 +334,7 @@
   }
 
   function buildEdge(i) {
-    var j = T.par[i], r0 = j ? T.lg[j] * unit : 0, r1 = T.lg[i] * unit, a1 = T.ang[i], a0 = j ? T.ang[j] : a1;
+    var j = T.par[i], r0 = RAD[j] * unit, r1 = RAD[i] * unit, a1 = T.ang[i], a0 = j ? T.ang[j] : a1;
     var z0 = WZ[j], z1 = WZ[i], o = i * stride;
     for (var k = 0; k <= edgeSegs; k++) {
       var t = k / edgeSegs, a = a0 + (a1 - a0) * (1 - Math.pow(1 - t, 3)), r = r0 + (r1 - r0) * t;
@@ -348,11 +354,13 @@
     var r = Math.sqrt(x * x + y * y), a = r > 1e-6 ? Math.atan2(y, x) : 0, pa = vpa, pr = vpr, R = W / 2;
     if (pa !== pa) { pa = a; pr = r; }
     var d = Math.min(1, Math.max(0, r - pr) / R);
-    var g = 1 + def.grow * Math.sin(pa * 11 + def.p3) + 0.6 * snd.E[bandAt(pr / unit)];
+    var g = 1 + def.grow * Math.sin(pa * 11 + def.p3) + 0.6 * snd.E[bandAt(lgOf(pr / unit))];
     var r2 = pr + (r - pr) * g, a2 = a + def.twist * d * Math.sin(pa * 23 + def.p2);
     dZ = z + def.flap * d * Math.sin(pa * 37 + def.p1) + def.warp * (r / R) * Math.sin(2 * a + def.p4);
     dX = r2 * Math.cos(a2); dY = r2 * Math.sin(a2);
   }
+  /* back from a distance in tree units to log₂ of the value there, which is what picks a sound band */
+  function lgOf(r) { return linearR ? Math.log2(Math.max(1, r / T.exp * T.N)) : r; }
   function bandAt(lg) { return Math.max(0, Math.min(SND_BANDS - 1, Math.floor((lg - 1) / Math.max(1e-6, T.exp - 1) * SND_BANDS))); }
 
   /* world to screen: spin about the stack, tilt the stack, then perspective, fit, and zoom */
@@ -432,7 +440,20 @@
   function drawRings(m) {
     var step = T.exp <= 13 ? 3 : 4, base = layerZ(0), k, g;
     ctx.lineWidth = 1; ctx.font = '11px ' + font; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    for (k = 2; k <= T.exp; k++) {
+    if (linearR) {
+      /* on the value scale, a circle at each round number, every one labeled */
+      var tick = Math.pow(10, Math.floor(Math.log10(T.N / 5))), v;
+      if (T.N / tick > 10) tick *= T.N / (2 * tick) > 10 ? 5 : 2;
+      /* the labels share one axis, which the tilt foreshortens, so at most four of them */
+      var every = Math.ceil(Math.floor(T.N / tick) / 4);
+      for (k = 1, v = tick; v <= T.N; k++, v += tick) {
+        ctx.beginPath(); addCircle(T.exp * unit * v / T.N, base); ctx.strokeStyle = k % every ? line : line2; ctx.stroke();
+        if (k % every) continue;
+        view(0, -T.exp * unit * v / T.N, base);
+        ctx.fillStyle = muted; ctx.fillText(v.toLocaleString('en-US'), outX, outY);
+      }
+    }
+    else for (k = 2; k <= T.exp; k++) {
       ctx.beginPath(); addCircle(k * unit, base);
       ctx.strokeStyle = k % step ? line : line2; ctx.stroke();
       if (k > 3 && k % step === 0) {
@@ -444,7 +465,7 @@
     for (g = 1; g <= T.maxGen; g++) {
       if (genHidden(g)) continue;
       var list = T.byGen[g], top = 0;
-      for (k = 0; k < list.length && list[k] < m; k++) top = Math.max(top, T.lg[list[k]]);
+      for (k = 0; k < list.length && list[k] < m; k++) top = Math.max(top, RAD[list[k]]);
       if (!top) continue;
       /* lists run in rising order, so the prime before k is the largest so far; a prime at the limit reaches the rim */
       ctx.beginPath(); addCircle(ringsByValue ? T.exp * unit * T.P[list[k - 1]] / T.N : top * unit, layerZ(g));
@@ -528,7 +549,7 @@
     }
 
     if (L < T.exp) {
-      ctx.beginPath(); addCircle(L * unit, layerZ(0));
+      ctx.beginPath(); addCircle(radOf(L) * unit, layerZ(0));
       ctx.strokeStyle = muted; ctx.lineWidth = 1; ctx.stroke();
     }
 
@@ -581,10 +602,10 @@
      kept in tree units (log₂ p across, generation up), so they don't depend on the canvas size. */
   var crossCache = null;
   function crossData() {
-    if (crossCache && crossCache.T === T) return crossCache;
+    if (crossCache && crossCache.T === T && crossCache.lin === linearR) return crossCache;
     glFree(crossCache);
     var n = T.n, X = new Float64Array(n), Y = new Float64Array(n), Z = new Float64Array(n), i, k;
-    for (i = 1; i < n; i++) { X[i] = T.lg[i] * Math.cos(T.ang[i]); Y[i] = T.lg[i] * Math.sin(T.ang[i]); Z[i] = T.gen[i]; }
+    for (i = 1; i < n; i++) { X[i] = radOf(T.lg[i]) * Math.cos(T.ang[i]); Y[i] = radOf(T.lg[i]) * Math.sin(T.ang[i]); Z[i] = T.gen[i]; }
     var R = T.exp, G = Math.max(8, Math.min(256, Math.round(Math.sqrt(Math.min(n, 4000))))), cs = 2 * R / G;
     var triGrid = [], edgeGrid = [], triStamp = new Int32Array(n), edgeStamp = new Int32Array(2 * n), q = 0;
     for (k = 0; k < G * G; k++) { triGrid.push([]); edgeGrid.push([]); }
@@ -649,7 +670,7 @@
       start[g] = o / VERT; ms[g] = Int32Array.from(groups[g], function (j) { return cm[j]; });
       groups[g].forEach(function (j) { o = putVert(data, o, cx[j], cy[j], cg[j], g, 0.85, ca[j], cb[j]); });
     }
-    crossCache = { T: T, data: data, start: start, ms: ms, m: Int32Array.from(cm), a: Uint8Array.from(ca), b: Uint8Array.from(cb),
+    crossCache = { T: T, lin: linearR, data: data, start: start, ms: ms, m: Int32Array.from(cm), a: Uint8Array.from(ca), b: Uint8Array.from(cb),
                    last: last, capped: last < n - 1, buf: null, countKey: '', count: 0 };
     return crossCache;
   }
@@ -701,7 +722,8 @@
 
   var GL_VS = [
     'attribute vec3 a_pos; attribute vec4 a_info; attribute vec2 a_piv;',
-    'uniform float u_on, u_exp; uniform vec4 u_def, u_ph, u_E[12];',
+    'uniform float u_on, u_exp, u_lin; uniform vec4 u_def, u_ph, u_E[12];',
+    'float lgOf(float r) { return u_lin > 0.5 ? log2(max(1.0, r / u_exp * u_lin)) : r; }',
     'float bandE(float lg) {',
     '  float b = clamp(floor((lg - 1.0) / max(u_exp - 1.0, 1e-6) * 48.0), 0.0, 47.0), m = mod(b, 4.0);',
     '  vec4 q = u_E[int(b / 4.0)];',
@@ -719,7 +741,7 @@
     '    float pa = a_piv.x, pr = a_piv.y * u_unit;',
     '    if (a_piv.y < 0.0) { pa = a; pr = r; }',
     '    float d = min(1.0, max(0.0, r - pr) / R);',
-    '    float g = 1.0 + u_def.z * sin(pa * 11.0 + u_ph.z) + 0.6 * bandE(pr / u_unit);',
+    '    float g = 1.0 + u_def.z * sin(pa * 11.0 + u_ph.z) + 0.6 * bandE(lgOf(pr / u_unit));',
     '    float r2 = pr + (r - pr) * g, a2 = a + u_def.y * d * sin(pa * 23.0 + u_ph.y);',
     '    z += u_def.x * d * sin(pa * 37.0 + u_ph.x) + u_def.w * (r / R) * sin(2.0 * a + u_ph.w);',
     '    x = r2 * cos(a2); y = r2 * sin(a2);',
@@ -747,7 +769,7 @@
     gl.linkProgram(glp);
     if (!gl.getProgramParameter(glp, gl.LINK_STATUS)) { gl = null; glFailed = true; return false; }
     glu = {};
-    ['u_spin', 'u_tilt', 'u_c', 'u_t', 'u_persp', 'u_fit', 'u_s', 'u_W', 'u_unit', 'u_gap', 'u_half', 'u_halfH', 'u_dim', 'u_size', 'u_col', 'u_hidden', 'u_on', 'u_exp', 'u_def', 'u_ph', 'u_E', 'u_vp']
+    ['u_spin', 'u_tilt', 'u_c', 'u_t', 'u_persp', 'u_fit', 'u_s', 'u_W', 'u_unit', 'u_gap', 'u_half', 'u_halfH', 'u_dim', 'u_size', 'u_col', 'u_hidden', 'u_on', 'u_exp', 'u_lin', 'u_def', 'u_ph', 'u_E', 'u_vp']
       .forEach(function (u) { glu[u] = gl.getUniformLocation(glp, u); });
     glu.pos = gl.getAttribLocation(glp, 'a_pos'); glu.info = gl.getAttribLocation(glp, 'a_info'); glu.piv = gl.getAttribLocation(glp, 'a_piv');
     gl.useProgram(glp);
@@ -787,7 +809,7 @@
     }
     for (var g = 0; g < 32; g++) glHide[g] = g && genHidden(g) ? 1 : 0;
     gl.uniform1fv(glu.u_hidden, glHide);
-    gl.uniform1f(glu.u_on, def.on ? 1 : 0); gl.uniform1f(glu.u_exp, T.exp);
+    gl.uniform1f(glu.u_on, def.on ? 1 : 0); gl.uniform1f(glu.u_exp, T.exp); gl.uniform1f(glu.u_lin, linearR ? T.N : 0);
     if (def.on) {
       gl.uniform4f(glu.u_def, def.flap, def.twist, def.grow, def.warp); gl.uniform4f(glu.u_ph, def.p1, def.p2, def.p3, def.p4);
       gl.uniform4fv(glu.u_E, snd.E);
@@ -813,10 +835,10 @@
      by layer, then by how many layers the triangle spans */
   var planeCache = null;
   function planeData() {
-    if (planeCache && planeCache.T === T) return planeCache;
+    if (planeCache && planeCache.T === T && planeCache.lin === linearR) return planeCache;
     glFree(planeCache);
     var n = T.n, X = new Float32Array(n), Y = new Float32Array(n), g, d, k, i, o = 0, start = [], ms = [], groups = [];
-    for (i = 1; i < n; i++) { X[i] = T.lg[i] * Math.cos(T.ang[i]); Y[i] = T.lg[i] * Math.sin(T.ang[i]); }
+    for (i = 1; i < n; i++) { X[i] = radOf(T.lg[i]) * Math.cos(T.ang[i]); Y[i] = radOf(T.lg[i]) * Math.sin(T.ang[i]); }
     var span = function (i) { var g = T.gen[i], ga = T.gen[i - 1], gb = T.gen[i + 1]; return 1 + (ga !== g) + (gb !== g && gb !== ga); };
     var total = 0;
     for (g = 1; g <= T.maxGen; g++) {
@@ -832,12 +854,12 @@
         groups[g][d].forEach(function (i) {
           [i - 1, i, i + 1].forEach(function (v) {
             var j = v ? T.par[v] : 0;
-            o = putVert(D, o, X[v], Y[v], T.gen[v], g, PLANE_FILL[d], g, g, T.ang[j], j ? T.lg[j] : 0);
+            o = putVert(D, o, X[v], Y[v], T.gen[v], g, PLANE_FILL[d], g, g, T.ang[j], j ? radOf(T.lg[j]) : 0);
           });
         });
       }
     }
-    return (planeCache = { T: T, data: D, start: start, ms: ms, buf: null });
+    return (planeCache = { T: T, lin: linearR, data: D, start: start, ms: ms, buf: null });
   }
 
   function glPlanes(g, m) {
@@ -932,7 +954,7 @@
 
   var hullCache = { key: '', m: 0, faces: [] };
   function solidHull(m) {
-    var key = W + '|' + (genSel ? genList().join(',') : ''), h = hullCache, i, k;
+    var key = W + '|' + linearR + '|' + (genSel ? genList().join(',') : ''), h = hullCache, i, k;
     if (h.T === T && h.key === key && h.m === m) return h.faces;
     /* while the tree grows, keep the hull as long as every new prime lands inside it */
     if (h.T === T && h.key === key && h.m < m && h.faces.length) {
@@ -2193,6 +2215,7 @@
     syncLegend(); writeHash(); schedule();
   });
   ui.ringToggle.addEventListener('change', function () { ringsByValue = ui.ringToggle.checked; writeHash(); schedule(); });
+  ui.linearToggle.addEventListener('change', function () { linearR = ui.linearToggle.checked; layout(); writeHash(); });
   function syncPlaneRows() {
     var sub = wholeLines && fillPlanes;
     ui.planeRow.hidden = !wholeLines; ui.solidRow.hidden = ui.crossRow.hidden = !sub;
@@ -2789,6 +2812,7 @@
   function writeHash() {
     var h = 'max=' + bound + (near ? '&p=' + near.v : sel >= 0 ? '&p=' + T.P[sel] : '') + (rootP ? '&root=' + rootP : params.get('root') ? '&root=0' : '') +   /* root=0 outranks a ?root= in the query */
       (ringsByValue ? '&rings=value' : params.get('rings') ? '&rings=log' : '') +
+      (linearR ? '&scale=value' : params.get('scale') ? '&scale=log' : '') +
       (genSel ? '&gen=' + genList().join(',') : params.get('gen') ? '&gen=all' : '') +
       (!fillFans ? '&fill=0' : params.get('fill') === '0' ? '&fill=1' : '') +   /* likewise for fill=0 in the query */
       (oneSolid ? '&solid=1' : params.get('solid') ? '&solid=0' : '') +
@@ -2828,6 +2852,7 @@
   fillFans = (hp.get('fill') || params.get('fill')) !== '0';
   genSel = parseGens(hp.get('gen') || params.get('gen'));
   ringsByValue = (hp.get('rings') || params.get('rings')) === 'value';
+  linearR = (hp.get('scale') || params.get('scale')) === 'value';
   wholeLines = (hp.get('lines') || params.get('lines')) === '1';
   fillPlanes = (hp.get('planes') || params.get('planes')) === '1';
   oneSolid = (hp.get('solid') || params.get('solid')) === '1';
@@ -2872,6 +2897,7 @@
   syncFunnel();
   ui.fillToggle.checked = fillFans;
   ui.ringToggle.checked = ringsByValue;
+  ui.linearToggle.checked = linearR;
   ui.lineToggle.checked = wholeLines;
   ui.planeToggle.checked = fillPlanes; ui.solidToggle.checked = oneSolid; ui.pathToggle.checked = pathOn; syncPlaneRows();
   ui.bound.value = fmtBig(bound);
