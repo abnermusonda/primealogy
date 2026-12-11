@@ -150,7 +150,7 @@
   var rootP = 0, marked = null;                  /* root=p filter, and a per-prime "stay bright" flag */
   var genSel = null;                             /* generations on show as { g: 1 }; null means all */
   var ringsByValue = false;                      /* ring radius follows a generation's largest prime itself, not its log */
-  var linearR = false;                           /* each prime's distance from the center follows its value, not its log */
+  var linearR = true;                            /* each prime's distance from the center follows its value, not its log */
   var RAD = null;                                /* each prime's distance from the center, in tree units (the rim is T.exp) */
   var fillFans = true;                           /* shade the sheet between each parent's children */
   var oneSolid = false;                          /* draw the primes as one solid, their convex hull, in place of everything else */
@@ -2812,7 +2812,7 @@
   function writeHash() {
     var h = 'max=' + bound + (near ? '&p=' + near.v : sel >= 0 ? '&p=' + T.P[sel] : '') + (rootP ? '&root=' + rootP : params.get('root') ? '&root=0' : '') +   /* root=0 outranks a ?root= in the query */
       (ringsByValue ? '&rings=value' : params.get('rings') ? '&rings=log' : '') +
-      (linearR ? '&scale=value' : params.get('scale') ? '&scale=log' : '') +
+      (!linearR ? '&scale=log' : params.get('scale') === 'log' ? '&scale=value' : '') +   /* scale=value outranks a ?scale=log in the query */
       (genSel ? '&gen=' + genList().join(',') : params.get('gen') ? '&gen=all' : '') +
       (!fillFans ? '&fill=0' : params.get('fill') === '0' ? '&fill=1' : '') +   /* likewise for fill=0 in the query */
       (oneSolid ? '&solid=1' : params.get('solid') ? '&solid=0' : '') +
@@ -2852,7 +2852,7 @@
   fillFans = (hp.get('fill') || params.get('fill')) !== '0';
   genSel = parseGens(hp.get('gen') || params.get('gen'));
   ringsByValue = (hp.get('rings') || params.get('rings')) === 'value';
-  linearR = (hp.get('scale') || params.get('scale')) === 'value';
+  linearR = (hp.get('scale') || params.get('scale')) !== 'log';
   wholeLines = (hp.get('lines') || params.get('lines')) === '1';
   fillPlanes = (hp.get('planes') || params.get('planes')) === '1';
   oneSolid = (hp.get('solid') || params.get('solid')) === '1';
