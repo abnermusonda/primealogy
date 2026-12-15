@@ -48,7 +48,7 @@ The page sends nothing anywhere. Its only outside request is for two web fonts f
 first visit a dialog asks before loading them; “Continue with system fonts” keeps everything working with the
 fonts already on the device. The choice and the color theme are the only things saved in browser storage, and
 the “Privacy & data” button under the controls reopens the dialog to change or withdraw the choice. Counting
-past 5,000,000 uses most of the CPU, and only starts when a visitor presses Go.
+past 10,000,000 uses most of the CPU, and only starts when a visitor presses Go.
 
 ## URL options
 
@@ -87,7 +87,7 @@ past 5,000,000 uses most of the CPU, and only starts when a visitor presses Go.
 ## Controls
 
 Play or pause the growth, scrub with the slider, tap a dot to trace its line back to 2, search for a
-prime (up to 5,000,000), set the upper limit, fill in the feathers, join all the primes in order, size the generation rings by largest prime, plot π(x) against Li(x) and add Riemann's waves from up to 200 zeta zeros, pick which generations to show from the color key, go full screen, drag to rotate the tree on both axes, pinch or scroll to zoom, and shift-drag to pan when zoomed in. Each
+prime (up to 10,000,000), set the upper limit, fill in the feathers, join all the primes in order, size the generation rings by largest prime, plot π(x) against Li(x) and add Riemann's waves from up to 200 zeta zeros, pick which generations to show from the color key, go full screen, drag to rotate the tree on both axes, pinch or scroll to zoom, and shift-drag to pan when zoomed in. Each
 generation is its own layer. A double-click or the reset button restores the starting view. Visitors who prefer reduced motion see the finished tree without the animation.
 
 "Move to sound" turns the tree into a music visualization. It listens to the microphone or any other audio input, to the sound of a browser tab or the screen, or to an audio file played on the page. Each prime listens to the band of pitches that matches its size, both taken on a log scale, so the small primes near the center follow the bass and the rims follow the treble. A prime's dot swells with the loudness of its band, the line brightens with the overall level, the bass pushes the layers apart, and the middle of the range turns the tree. Only loudness per band is measured; nothing is recorded, saved or sent. Listening needs https or localhost.
@@ -103,7 +103,7 @@ To use music already playing on the computer:
 
 - Fonts come from Google Fonts (Playfair Display and Outfit) and load only after consent. If they are blocked, the
   page falls back to system fonts. To self-host them, change the `FONTS` address in `app.js` and drop the dialog.
-- Everything is computed in the browser. Building the tree takes milliseconds, even at its 5,000,000 limit.
+- Everything is computed in the browser. Building the tree takes milliseconds, even at its 10,000,000 limit.
 - The zeta plane evaluates ζ(s) off the line by Euler–Maclaurin summation with at least |Im s| terms and eight
   Bernoulli corrections, good to about 10 places in the strip at the heights shown. The zero check computes N(T) by the
   argument principle, following arg ζ(s) from 2 to 2 + iT to ½ + iT with steps refined until it turns by less than one
@@ -122,7 +122,7 @@ To use music already playing on the computer:
   hard-coded to 9 places, and the rest are good to about 0.001, which is far finer than the chart can show. The
   explicit formula is π(x) = R(x) − Σ R(x^ρ) − 1/ln x + arctan(π/ln x)/π, with each Li(x^ρ) from its
   asymptotic series. With 200 zeros it is within about 0.1 of the true count up to 50,000.
-- The tree is drawn up to 5,000,000. Past that, web workers run a segmented sieve upward, keeping an exact
+- The tree is drawn up to 10,000,000. Past that, web workers run a segmented sieve upward, keeping an exact
   count and the largest prime rather than a list, so memory stays flat. It uses every CPU core but one,
   and needs the page served over http rather than opened as a file.
 - Counting covers about 10¹⁰ numbers a second on an 18-core M5 Pro, but the top limit would still take

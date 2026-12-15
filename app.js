@@ -20,7 +20,7 @@
   var DIM = 0.22;                       /* opacity of primes outside a root=p filter */
   var FAN_MIN = 3;                      /* fewest children that make a feather worth filling */
   var FAN_FILL = 0.3;                   /* opacity of a filled feather */
-  var TREE_MAX = 5000000;               /* largest tree worth drawing; above this, workers count instead */
+  var TREE_MAX = 10000000;              /* largest tree worth drawing; above this, workers count instead */
   var ANIMATE_MAX = 1 << 16;            /* bigger trees appear finished rather than growing */
   var MAX_BOUND = BigInt('1223334444555554444333221');
   var SAFE_MAX = Number.MAX_SAFE_INTEGER;   /* the workers' sieve stops here */
@@ -1055,6 +1055,14 @@
       list = [];
       for (k = 0; k < T.byGen[g].length && T.byGen[g][k] < m; k++) list.push(T.byGen[g][k]);
       ids = ids.concat(heightByValue ? list : layerHull(list));   /* a 2D hull per layer only prunes when the layer is flat */
+    }
+    /* on the cone, primes that share an angle lie on one line from its tip, and only the outermost can be a corner;
+       an only child shares its parent's angle, so whole chains line up, and those runs of collinear points are what
+       break the hull, so keep just the outermost prime at each angle */
+    if (heightByValue) {
+      var outer = new Map();
+      ids.forEach(function (p) { if (!p) return; var q = outer.get(ANG[p]); if (q === undefined || RAD[p] > RAD[q]) outer.set(ANG[p], p); });
+      ids = [0].concat(Array.from(outer.values()));
     }
     return (hullCache = { T: T, key: key, m: m, faces: hull3d(ids) }).faces;
   }
