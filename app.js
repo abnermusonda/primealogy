@@ -37,9 +37,9 @@
     chainLabel: $('chainLabel'), chain: $('chain'), detail: $('detail'), find: $('find'), q: $('q'), qerr: $('qerr'),
     rootToggle: $('rootToggle'), boundForm: $('boundForm'), bound: $('bound'), bounderr: $('bounderr'),
     runBar: $('runBar'), runStatus: $('runStatus'), stop: $('stop'), stats: $('stats'), legend: $('legend'), theme: $('theme'),
-    fillToggle: $('fillToggle'), ringToggle: $('ringToggle'), linearToggle: $('linearToggle'), zin: $('zin'), zout: $('zout'), zreset: $('zreset'), zfull: $('zfull'),
+    fillToggle: $('fillToggle'), ringToggle: $('ringToggle'), linearToggle: $('linearToggle'), heightToggle: $('heightToggle'), angleMode: $('angleMode'), angleM: $('angleM'), angleModRow: $('angleModRow'), angleNote: $('angleNote'), angleBalance: $('angleBalance'), angleBalanceRow: $('angleBalanceRow'), zin: $('zin'), zout: $('zout'), zreset: $('zreset'), zfull: $('zfull'),
     lineToggle: $('lineToggle'), planeToggle: $('planeToggle'), planeRow: $('planeRow'), solidToggle: $('solidToggle'), solidRow: $('solidRow'), crossToggle: $('crossToggle'), pathToggle: $('pathToggle'), pathRow: $('pathRow'), soundToggle: $('soundToggle'), soundRow: $('soundRow'), soundSrc: $('soundSrc'),
-    soundDevRow: $('soundDevRow'), soundDev: $('soundDev'), soundFile: $('soundFile'), soundPlayer: $('soundPlayer'), soundGain: $('soundGain'), soundGainOut: $('soundGainOut'), soundNote: $('soundNote'), crossRow: $('crossRow'), crossNote: $('crossNote'),piToggle: $('piToggle'), waveToggle: $('waveToggle'), gapToggle: $('gapToggle'), zeroRow: $('zeroRow'), zeros: $('zeros'), zeroOut: $('zeroOut'),
+    soundDevRow: $('soundDevRow'), soundDev: $('soundDev'), soundFile: $('soundFile'), soundPlayer: $('soundPlayer'), soundGain: $('soundGain'), soundGainOut: $('soundGainOut'), soundNote: $('soundNote'), crossRow: $('crossRow'), crossNote: $('crossNote'), solidNote: $('solidNote'),piToggle: $('piToggle'), waveToggle: $('waveToggle'), gapToggle: $('gapToggle'), zeroRow: $('zeroRow'), zeros: $('zeros'), zeroOut: $('zeroOut'),
     chartWrap: $('chartWrap'), chartKey: $('chartKey'), chart: $('pichart'), psiToggle: $('psiToggle'),
     zetaToggle: $('zetaToggle'), zetaRow: $('zetaRow'), zt: $('zt'), ztOut: $('ztOut'), checkBtn: $('checkBtn'), checkOut: $('checkOut'),
     zetaWrap: $('zetaWrap'), zetaKey: $('zetaKey'), zplane: $('zplane'),
@@ -152,6 +152,16 @@
   var ringsByValue = false;                      /* ring radius follows a generation's largest prime itself, not its log */
   var linearR = true;                            /* each prime's distance from the center follows its value, not its log */
   var RAD = null;                                /* each prime's distance from the center, in tree units (the rim is T.exp) */
+  /* what sets each prime's angle: family (a share of the parent's wedge, by family size), value (the parent's wedge,
+     by the prime's own size), radians (p radians from the top) or mod (the spoke of p mod angleM) */
+  var angleMode = 'family', angleM = 10;
+  var angleBalance = false;                      /* with angle=value: wedges sized by family, children placed by log value */
+  var ANGLE_MODES = ['family', 'value', 'radians', 'mod'], ANGLE_MS = [4, 6, 8, 10, 12, 16, 30, 32, 44, 64, 210];
+  var ANG = null;                                /* each prime's angle, in radians */
+  var heightByValue = false;                     /* raise each prime by its size, on the distance's scale, instead of stacking generations */
+  var SOLID_CONE_MAX = 10000;                    /* on the cone nearly every prime is a corner of the solid, so build it from at most this many */
+  var HZ = null;                                 /* each prime's height, in generation units: its generation, or its size scaled to the same stack */
+  var valueAngCache = null;
   var fillFans = true;                           /* shade the sheet between each parent's children */
   var oneSolid = false;                          /* draw the primes as one solid, their convex hull, in place of everything else */
   var fillPlanes = false;                        /* shade the triangle of every three primes in a row on that line */
@@ -297,6 +307,67 @@
   function layerZ(g) { return (g - T.maxGen / 2) * layerGap; }
   /* distance from the center, in tree units, for a point at log₂ v: v itself on the log scale, or in proportion to 2^v */
   function radOf(v) { return linearR ? T.exp * Math.pow(2, v) / T.N : v; }
+  /* the two family layouts keep every family inside its parent's wedge; the others spread a family around the circle */
+  function wedged() { return angleMode === 'family' || angleMode === 'value'; }
+  /* everything the positions depend on besides the tree, so cached geometry knows when to rebuild */
+  function geoKey() { return linearR + '|' + angleMode + '|' + angleM + '|' + angleBalance + '|' + heightByValue; }
+  /* the height of a circle at distance rt (tree units) from the center: the bottom layer, or, with heights by size, where a prime at that distance sits */
+  function ringZ(rt) { return heightByValue ? layerZ(T.maxGen * rt / T.exp) : layerZ(0); }
+  /* by value within the family: a child's place in its parent's wedge follows its own size. Plain, the size is on
+     the same scale as the distance from the center and a child's own wedge runs halfway to each neighbour, so a big
+     family close in value to its siblings gets a sliver. Balanced, each child's wedge is sized by its family, as in
+     the family layout, and its place in the parent's wedge follows the log of its value, so small siblings spread out */
+  function valueAngles() {
+    var c0 = valueAngCache;
+    if (c0 && c0.T === T && c0.lin === linearR && c0.bal === angleBalance) return c0.ang;
+    var ang = new Float64Array(T.n), bal = angleBalance, i;
+    var sc = function (k) { return linearR && !bal ? T.P[k] : T.lg[k]; };
+    var wt = new Float64Array(T.n);                /* childless primes in each family; a parent always comes before its children */
+    for (i = T.n - 1; i >= 0; i--) { if (!T.kids[i].length) wt[i] = 1; if (i) wt[T.par[i]] += wt[i]; }
+    ang[0] = (A0 + A1) / 2;
+    (function place(k, a0, a1) {
+      var c = T.kids[k], n = c.length, t, mid = new Float64Array(n);
+      if (!n) return;
+      var lo = sc(c[0]), hi = sc(c[n - 1]), pad = 0.5 / n, a = a0, w;
+      for (t = 0; t < n; t++) mid[t] = a0 + (a1 - a0) * (pad + (1 - 2 * pad) * (hi > lo ? (sc(c[t]) - lo) / (hi - lo) : 0.5));
+      for (t = 0; t < n; t++) {
+        ang[c[t]] = mid[t];
+        if (bal) { w = (a1 - a0) * wt[c[t]] / wt[k]; place(c[t], a, a + w); a += w; }
+        else place(c[t], t ? (mid[t - 1] + mid[t]) / 2 : a0, t < n - 1 ? (mid[t] + mid[t + 1]) / 2 : a1);
+      }
+    })(0, A0, A1);
+    valueAngCache = { T: T, lin: linearR, bal: bal, ang: ang };
+    return ang;
+  }
+  function computeAngles() {
+    if (angleMode === 'family') { ANG = T.ang; return; }
+    if (angleMode === 'value') { ANG = valueAngles(); return; }
+    ANG = new Float64Array(T.n);
+    for (var i = 0; i < T.n; i++) ANG[i] = -Math.PI / 2 + (angleMode === 'radians' ? T.P[i] % (2 * Math.PI) : 2 * Math.PI * (T.P[i] % angleM) / angleM);
+  }
+  /* the remainders mod m that share no factor with it: every prime but those dividing m lands on one of these */
+  function units(m) {
+    var out = [], gcd = function (a, b) { return b ? gcd(b, a % b) : a; };
+    for (var r = 1; r < m; r++) if (gcd(r, m) === 1) out.push(r);
+    return out;
+  }
+  function syncAngle() {
+    ui.angleMode.value = angleMode; ui.angleM.value = String(angleM);
+    ui.angleModRow.hidden = angleMode !== 'mod';
+    ui.angleBalanceRow.hidden = angleMode !== 'value'; ui.angleBalance.checked = angleBalance;
+    ui.fillToggle.disabled = !wedged();
+    ui.fillToggle.parentNode.title = wedged() ? '' : 'Feathers need each family in its own wedge';
+    var u = units(angleM), text = {
+      family: 'Each prime gets a slice of its parent’s wedge, sized by how many primes descend from it, so families stay together.',
+      value: angleBalance
+        ? 'Each child sits in its parent’s wedge by the log of its value, and its own wedge is sized by its family, so a child is no longer centered on its family and the edges to its children fan out to one side.'
+        : 'Families keep their wedge, and each child sits in it by its own size, on the same scale as the distance from the center. A big family close in value to its siblings gets only a sliver; the option above sizes the wedges by family instead.',
+      radians: 'Each prime is turned p radians from the top. 44 and 710 radians are almost whole turns, so with the value spacing on, and seen from straight above, the primes line up in 20 spiral arms (mod 44) and, past 100,000 or so, 280 rays (mod 710). The edges cross the whole disc and can hide them. Feathers are off: families spread around the circle.',
+      mod: 'Each prime sits on the spoke of its remainder mod ' + angleM + '. Apart from the primes dividing ' + angleM + ', every prime falls on one of the ' + u.length +
+        ' remainders that share no factor with it' + (u.length <= 12 ? ' (' + u.join(', ') + ')' : '') + ', and Dirichlet showed those spokes fill evenly. Feathers are off: families spread around the circle.'
+    }[angleMode];
+    put(ui.angleNote, text);
+  }
 
   function layout() {
     var w = stage.clientWidth, h = stage.clientHeight || w;
@@ -316,12 +387,16 @@
     SX = new Float64Array(T.n); SY = new Float64Array(T.n); SP = new Float64Array(T.n);
     RAD = new Float64Array(T.n);
     for (var i = 1; i < T.n; i++) RAD[i] = radOf(T.lg[i]);
+    computeAngles();
+    /* by size, the largest possible prime reaches the top of the stack, so the whole tree keeps its height */
+    HZ = new Float64Array(T.n);
+    for (i = 0; i < T.n; i++) HZ[i] = heightByValue ? T.maxGen * RAD[i] / T.exp : T.gen[i];
     for (i = 0; i < T.n; i++) {
       var r = RAD[i] * unit;
-      WX[i] = r * Math.cos(T.ang[i]); WY[i] = r * Math.sin(T.ang[i]); WZ[i] = layerZ(T.gen[i]);
+      WX[i] = r * Math.cos(ANG[i]); WY[i] = r * Math.sin(ANG[i]); WZ[i] = layerZ(HZ[i]);
     }
     PA = new Float32Array(T.n); PR = new Float32Array(T.n);
-    for (i = 0; i < T.n; i++) { var j = i ? T.par[i] : 0; PA[i] = T.ang[j]; PR[i] = RAD[j] * unit; }
+    for (i = 0; i < T.n; i++) { var j = i ? T.par[i] : 0; PA[i] = ANG[j]; PR[i] = RAD[j] * unit; }
     edgeSegs = T.n > 20000 ? 5 : T.n > 3000 ? 8 : 12;
     stride = (edgeSegs + 1) * 3;
     E = new Float32Array(T.n * stride);
@@ -334,7 +409,8 @@
   }
 
   function buildEdge(i) {
-    var j = T.par[i], r0 = RAD[j] * unit, r1 = RAD[i] * unit, a1 = T.ang[i], a0 = j ? T.ang[j] : a1;
+    var j = T.par[i], r0 = RAD[j] * unit, r1 = RAD[i] * unit, a1 = ANG[i], a0 = j ? ANG[j] : a1;
+    a0 = a1 + Math.atan2(Math.sin(a0 - a1), Math.cos(a0 - a1));   /* turn the short way round */
     var z0 = WZ[j], z1 = WZ[i], o = i * stride;
     for (var k = 0; k <= edgeSegs; k++) {
       var t = k / edgeSegs, a = a0 + (a1 - a0) * (1 - Math.pow(1 - t, 3)), r = r0 + (r1 - r0) * t;
@@ -408,7 +484,7 @@
   function addCircle(r, z) {
     var steps = 72;
     for (var k = 0; k <= steps; k++) {
-      var a = A0 + (A1 - A0) * k / steps;
+      var a = wedged() ? A0 + (A1 - A0) * k / steps : 2 * Math.PI * k / steps;   /* the label gap only holds while families keep to wedges */
       view(r * Math.cos(a), r * Math.sin(a), z);
       if (k) ctx.lineTo(outX, outY); else ctx.moveTo(outX, outY);
     }
@@ -432,6 +508,7 @@
   /* farther layers fade, which is most of what makes the stack read as depth */
   function fog(g) {
     var half = layerGap * T.maxGen / 2;
+    if (heightByValue) return 1;                  /* a generation no longer has one height to fade by */
     return half ? 0.7 + 0.3 * (layerZ(g) * cosT) / half : 1;
   }
 
@@ -447,22 +524,22 @@
       /* the labels share one axis, which the tilt foreshortens, so at most four of them */
       var every = Math.ceil(Math.floor(T.N / tick) / 4);
       for (k = 1, v = tick; v <= T.N; k++, v += tick) {
-        ctx.beginPath(); addCircle(T.exp * unit * v / T.N, base); ctx.strokeStyle = k % every ? line : line2; ctx.stroke();
+        ctx.beginPath(); addCircle(T.exp * unit * v / T.N, ringZ(T.exp * v / T.N)); ctx.strokeStyle = k % every ? line : line2; ctx.stroke();
         if (k % every) continue;
-        view(0, -T.exp * unit * v / T.N, base);
+        view(0, -T.exp * unit * v / T.N, ringZ(T.exp * v / T.N));
         ctx.fillStyle = muted; ctx.fillText(v.toLocaleString('en-US'), outX, outY);
       }
     }
     else for (k = 2; k <= T.exp; k++) {
-      ctx.beginPath(); addCircle(k * unit, base);
+      ctx.beginPath(); addCircle(k * unit, ringZ(k));
       ctx.strokeStyle = k % step ? line : line2; ctx.stroke();
       if (k > 3 && k % step === 0) {
-        view(0, -k * unit, base);
+        view(0, -k * unit, ringZ(k));
         ctx.fillStyle = muted; ctx.fillText(Math.pow(2, k).toLocaleString('en-US'), outX, outY);
       }
     }
-    /* the rim of each generation's layer, once it has a prime in it */
-    for (g = 1; g <= T.maxGen; g++) {
+    /* the rim of each generation's layer, once it has a prime in it; with heights by size a generation has no one layer */
+    for (g = 1; g <= T.maxGen && !heightByValue; g++) {
       if (genHidden(g)) continue;
       var list = T.byGen[g], top = 0;
       for (k = 0; k < list.length && list[k] < m; k++) top = Math.max(top, RAD[list[k]]);
@@ -478,7 +555,7 @@
     var list = T.byGen[g], f = fog(g), big = T.exp >= 16, width = (big ? 0.5 : 0.7) * Math.pow(s, 0.3), i, k, r;
     var c = genColor(g);
 
-    if (fillFans && T.fans[g]) {
+    if (fillFans && wedged() && T.fans[g]) {
       ctx.fillStyle = c; ctx.globalAlpha = (marked ? DIM * 0.5 : FAN_FILL) * f;
       for (k = 0; k < T.fans[g].length; k++) {
         ctx.beginPath();
@@ -549,7 +626,7 @@
     }
 
     if (L < T.exp) {
-      ctx.beginPath(); addCircle(radOf(L) * unit, layerZ(0));
+      ctx.beginPath(); addCircle(radOf(L) * unit, ringZ(radOf(L)));
       ctx.strokeStyle = muted; ctx.lineWidth = 1; ctx.stroke();
     }
 
@@ -602,10 +679,10 @@
      kept in tree units (log₂ p across, generation up), so they don't depend on the canvas size. */
   var crossCache = null;
   function crossData() {
-    if (crossCache && crossCache.T === T && crossCache.lin === linearR) return crossCache;
+    if (crossCache && crossCache.T === T && crossCache.key === geoKey()) return crossCache;
     glFree(crossCache);
     var n = T.n, X = new Float64Array(n), Y = new Float64Array(n), Z = new Float64Array(n), i, k;
-    for (i = 1; i < n; i++) { X[i] = radOf(T.lg[i]) * Math.cos(T.ang[i]); Y[i] = radOf(T.lg[i]) * Math.sin(T.ang[i]); Z[i] = T.gen[i]; }
+    for (i = 1; i < n; i++) { X[i] = RAD[i] * Math.cos(ANG[i]); Y[i] = RAD[i] * Math.sin(ANG[i]); Z[i] = HZ[i]; }
     var R = T.exp, G = Math.max(8, Math.min(256, Math.round(Math.sqrt(Math.min(n, 4000))))), cs = 2 * R / G;
     var triGrid = [], edgeGrid = [], triStamp = new Int32Array(n), edgeStamp = new Int32Array(2 * n), q = 0;
     for (k = 0; k < G * G; k++) { triGrid.push([]); edgeGrid.push([]); }
@@ -670,7 +747,7 @@
       start[g] = o / VERT; ms[g] = Int32Array.from(groups[g], function (j) { return cm[j]; });
       groups[g].forEach(function (j) { o = putVert(data, o, cx[j], cy[j], cg[j], g, 0.85, ca[j], cb[j]); });
     }
-    crossCache = { T: T, lin: linearR, data: data, start: start, ms: ms, m: Int32Array.from(cm), a: Uint8Array.from(ca), b: Uint8Array.from(cb),
+    crossCache = { T: T, key: geoKey(), lin: linearR, data: data, start: start, ms: ms, m: Int32Array.from(cm), a: Uint8Array.from(ca), b: Uint8Array.from(cb),
                    last: last, capped: last < n - 1, buf: null, countKey: '', count: 0 };
     return crossCache;
   }
@@ -835,10 +912,10 @@
      by layer, then by how many layers the triangle spans */
   var planeCache = null;
   function planeData() {
-    if (planeCache && planeCache.T === T && planeCache.lin === linearR) return planeCache;
+    if (planeCache && planeCache.T === T && planeCache.key === geoKey()) return planeCache;
     glFree(planeCache);
     var n = T.n, X = new Float32Array(n), Y = new Float32Array(n), g, d, k, i, o = 0, start = [], ms = [], groups = [];
-    for (i = 1; i < n; i++) { X[i] = radOf(T.lg[i]) * Math.cos(T.ang[i]); Y[i] = radOf(T.lg[i]) * Math.sin(T.ang[i]); }
+    for (i = 1; i < n; i++) { X[i] = RAD[i] * Math.cos(ANG[i]); Y[i] = RAD[i] * Math.sin(ANG[i]); }
     var span = function (i) { var g = T.gen[i], ga = T.gen[i - 1], gb = T.gen[i + 1]; return 1 + (ga !== g) + (gb !== g && gb !== ga); };
     var total = 0;
     for (g = 1; g <= T.maxGen; g++) {
@@ -854,12 +931,12 @@
         groups[g][d].forEach(function (i) {
           [i - 1, i, i + 1].forEach(function (v) {
             var j = v ? T.par[v] : 0;
-            o = putVert(D, o, X[v], Y[v], T.gen[v], g, PLANE_FILL[d], g, g, T.ang[j], j ? radOf(T.lg[j]) : 0);
+            o = putVert(D, o, X[v], Y[v], HZ[v], g, PLANE_FILL[d], g, g, ANG[j], RAD[j]);
           });
         });
       }
     }
-    return (planeCache = { T: T, lin: linearR, data: D, start: start, ms: ms, buf: null });
+    return (planeCache = { T: T, key: geoKey(), lin: linearR, data: D, start: start, ms: ms, buf: null });
   }
 
   function glPlanes(g, m) {
@@ -905,7 +982,8 @@
 
   function hull3d(ids) {
     if (ids.length < 4) return [];
-    var eps = 1e-7 * W, faces = [], k, i;
+    /* on the cone the small primes sit hundredths of a pixel apart near its tip, so the usual tolerance would merge them */
+    var eps = (heightByValue ? 1e-11 : 1e-7) * W, faces = [], k, i;
     var face = function (a, b, c) {
       var ux = WX[b] - WX[a], uy = WY[b] - WY[a], uz = WZ[b] - WZ[a];
       var vx = WX[c] - WX[a], vy = WY[c] - WY[a], vz = WZ[c] - WZ[a];
@@ -954,8 +1032,11 @@
 
   var hullCache = { key: '', m: 0, faces: [] };
   function solidHull(m) {
-    var key = W + '|' + linearR + '|' + (genSel ? genList().join(',') : ''), h = hullCache, i, k;
+    var key = W + '|' + geoKey() + '|' + (genSel ? genList().join(',') : ''), h = hullCache, i, k;
+    if (heightByValue) m = Math.min(m, SOLID_CONE_MAX);
     if (h.T === T && h.key === key && h.m === m) return h.faces;
+    /* on the cone every new prime lands on the hull, so while the tree grows rebuild only every 5% */
+    if (heightByValue && playing && h.T === T && h.key === key && h.faces.length && h.m < m && m < h.m * 1.05) return h.faces;
     /* while the tree grows, keep the hull as long as every new prime lands inside it */
     if (h.T === T && h.key === key && h.m < m && h.faces.length) {
       var inside = true, eps = 1e-7 * W;
@@ -973,7 +1054,7 @@
       if (genHidden(g)) continue;
       list = [];
       for (k = 0; k < T.byGen[g].length && T.byGen[g][k] < m; k++) list.push(T.byGen[g][k]);
-      ids = ids.concat(layerHull(list));
+      ids = ids.concat(heightByValue ? list : layerHull(list));   /* a 2D hull per layer only prunes when the layer is flat */
     }
     return (hullCache = { T: T, key: key, m: m, faces: hull3d(ids) }).faces;
   }
@@ -982,6 +1063,10 @@
 
   /* lit from the upper left, in front; faces are drawn far to near so the solid hides itself */
   function drawSolid(m) {
+    var capped = heightByValue && T.n > SOLID_CONE_MAX;
+    ui.solidNote.hidden = !capped;
+    if (capped) put(ui.solidNote, 'On the cone nearly every prime is a corner of the solid, so it is built from the first ' + fmt(SOLID_CONE_MAX) +
+      ' primes, up to ' + fmt(T.P[SOLID_CONE_MAX - 1]) + '.');
     var faces = solidHull(m), lx = -0.45, ly = -0.6, lz = 0.66, order = [], k;
     var ramp = col.map(rgb);
     faces.forEach(function (f) {
@@ -996,7 +1081,7 @@
       var nx1 = f.nx * cosS - f.ny * sinS, ny1 = f.nx * sinS + f.ny * cosS;
       var ny2 = ny1 * cosT - f.nz * sinT, nz2 = ny1 * sinT + f.nz * cosT;
       var light = 0.28 + 0.72 * Math.max(0, nx1 * lx + ny2 * ly + nz2 * lz);
-      var gz = (WZ[f.a] + WZ[f.b] + WZ[f.c]) / 3, g = layerGap ? Math.round(gz / layerGap + T.maxGen / 2) : 1;
+      var gz = (WZ[f.a] + WZ[f.b] + WZ[f.c]) / 3, g = heightByValue ? Math.round((T.gen[f.a] + T.gen[f.b] + T.gen[f.c]) / 3) : layerGap ? Math.round(gz / layerGap + T.maxGen / 2) : 1;
       var c = ramp[Math.max(0, Math.min(ramp.length - 1, g - 1))];
       var fill = 'rgb(' + Math.round(c[0] * light) + ',' + Math.round(c[1] * light) + ',' + Math.round(c[2] * light) + ')';
       ctx.beginPath(); ctx.moveTo(SX[f.a], SY[f.a]); ctx.lineTo(SX[f.b], SY[f.b]); ctx.lineTo(SX[f.c], SY[f.c]); ctx.closePath();
@@ -2216,10 +2301,15 @@
   });
   ui.ringToggle.addEventListener('change', function () { ringsByValue = ui.ringToggle.checked; writeHash(); schedule(); });
   ui.linearToggle.addEventListener('change', function () { linearR = ui.linearToggle.checked; layout(); writeHash(); });
+  ui.heightToggle.addEventListener('change', function () { heightByValue = ui.heightToggle.checked; layout(); writeHash(); });
+  ui.angleMode.addEventListener('change', function () { angleMode = ui.angleMode.value; syncAngle(); layout(); writeHash(); });
+  ui.angleBalance.addEventListener('change', function () { angleBalance = ui.angleBalance.checked; syncAngle(); layout(); writeHash(); });
+  ui.angleM.addEventListener('change', function () { angleM = +ui.angleM.value; syncAngle(); layout(); writeHash(); });
   function syncPlaneRows() {
     var sub = wholeLines && fillPlanes;
     ui.planeRow.hidden = !wholeLines; ui.solidRow.hidden = ui.crossRow.hidden = !sub;
     ui.crossNote.hidden = !(sub && crossOnly && !oneSolid);
+    if (!(sub && oneSolid)) ui.solidNote.hidden = true;
     ui.crossToggle.checked = crossOnly; ui.solidToggle.checked = oneSolid;
   }
   /* ---------- sound ---------- */
@@ -2812,7 +2902,9 @@
   function writeHash() {
     var h = 'max=' + bound + (near ? '&p=' + near.v : sel >= 0 ? '&p=' + T.P[sel] : '') + (rootP ? '&root=' + rootP : params.get('root') ? '&root=0' : '') +   /* root=0 outranks a ?root= in the query */
       (ringsByValue ? '&rings=value' : params.get('rings') ? '&rings=log' : '') +
+      (heightByValue ? '&height=size' : params.get('height') ? '&height=gen' : '') +
       (!linearR ? '&scale=log' : params.get('scale') === 'log' ? '&scale=value' : '') +   /* scale=value outranks a ?scale=log in the query */
+      (angleMode !== 'family' ? '&angle=' + angleMode + (angleMode === 'mod' ? '&mod=' + angleM : '') + (angleMode === 'value' && angleBalance ? '&wedges=family' : '') : params.get('angle') ? '&angle=family' : '') +
       (genSel ? '&gen=' + genList().join(',') : params.get('gen') ? '&gen=all' : '') +
       (!fillFans ? '&fill=0' : params.get('fill') === '0' ? '&fill=1' : '') +   /* likewise for fill=0 in the query */
       (oneSolid ? '&solid=1' : params.get('solid') ? '&solid=0' : '') +
@@ -2853,6 +2945,11 @@
   genSel = parseGens(hp.get('gen') || params.get('gen'));
   ringsByValue = (hp.get('rings') || params.get('rings')) === 'value';
   linearR = (hp.get('scale') || params.get('scale')) !== 'log';
+  heightByValue = (hp.get('height') || params.get('height')) === 'size';
+  var startAngle = hp.get('angle') || params.get('angle'), startMod = +(hp.get('mod') || params.get('mod') || 10);
+  if (ANGLE_MODES.indexOf(startAngle) >= 0) angleMode = startAngle;
+  if (ANGLE_MS.indexOf(startMod) >= 0) angleM = startMod;
+  angleBalance = (hp.get('wedges') || params.get('wedges')) === 'family';
   wholeLines = (hp.get('lines') || params.get('lines')) === '1';
   fillPlanes = (hp.get('planes') || params.get('planes')) === '1';
   oneSolid = (hp.get('solid') || params.get('solid')) === '1';
@@ -2897,7 +2994,8 @@
   syncFunnel();
   ui.fillToggle.checked = fillFans;
   ui.ringToggle.checked = ringsByValue;
-  ui.linearToggle.checked = linearR;
+  ui.linearToggle.checked = linearR; ui.heightToggle.checked = heightByValue;
+  syncAngle();
   ui.lineToggle.checked = wholeLines;
   ui.planeToggle.checked = fillPlanes; ui.solidToggle.checked = oneSolid; ui.pathToggle.checked = pathOn; syncPlaneRows();
   ui.bound.value = fmtBig(bound);

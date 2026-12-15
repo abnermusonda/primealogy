@@ -184,6 +184,7 @@
           <input id="solidToggle" type="checkbox">
           <span>Close it all into one solid</span>
         </label>
+        <p id="solidNote" class="sub-note" hidden></p>
       </div>
 
       <div class="card waves">
@@ -222,6 +223,33 @@
         <input id="linearToggle" type="checkbox">
         <span>Space the primes by their value, not its log</span>
       </label>
+
+      <label class="card check">
+        <input id="heightToggle" type="checkbox">
+        <span>Raise each prime by its size, not its generation</span>
+      </label>
+
+      <div class="card">
+        <label class="label" for="angleMode">Angle around the center</label>
+        <select id="angleMode">
+          <option value="family">By family: a share of the parent’s wedge</option>
+          <option value="value">By value within the family</option>
+          <option value="radians">p radians: the polar prime spiral</option>
+          <option value="mod">By remainder mod m: spokes</option>
+        </select>
+        <div id="angleModRow" class="angle-mod" hidden>
+          <label class="label" for="angleM">m</label>
+          <select id="angleM">
+            <option>4</option><option>6</option><option>8</option><option selected>10</option><option>12</option><option>16</option>
+            <option>30</option><option>32</option><option>44</option><option>64</option><option>210</option>
+          </select>
+        </div>
+        <label id="angleBalanceRow" class="check angle-sub" hidden>
+          <input id="angleBalance" type="checkbox">
+          <span>Size each wedge by its family, and place children by the log of their value</span>
+        </label>
+        <div id="angleNote" class="dim small"></div>
+      </div>
 
       <div class="card waves">
         <label class="check">
@@ -336,6 +364,7 @@
       <li><strong>Primes that divide a Fermat number.</strong> A prime p divides Fₙ exactly when 2 has order 2ⁿ⁺¹ mod p. “Only primes that divide a Fermat number” lights the few that do: eleven below 5,000,000, five of them the Fermat primes. The L-functions see how many candidates there are, but every character takes the value 1 on all of them, so nothing in the stack tells 641, which divides F₅, from the thousands of candidates that divide nothing.</li>
       <li><strong>Is 2 a 4th power?</strong> The stack reads only a prime’s remainder, and all candidates share one. The next dimension up reads how 2 itself behaves mod p. Gauss showed that for p one more than a multiple of 8, 2 is a 4th power mod p exactly when p = x² + 64y²; “Only primes where 2 is a 4th power” lights those primes, half of them. With it on, tapping a prime shows its form and the order of 2, the smallest power of 2 that leaves remainder 1.</li>
       <li><strong>Narrowing the candidates.</strong> A prime divides Fₙ exactly when the order of 2 is 2ⁿ⁺¹. “Narrow down the primes that could divide a Fermat number” applies that in three steps. First, p is one more than a multiple of 2ⁿ⁺², which the stack counts. Second, the power-of-2 part of the order is 2ⁿ⁺¹, one law of the kind Gauss found, which about a third pass. Third, the odd part of the order is 1, a separate test for every odd prime dividing p − 1. For F₅, up to 5,000,000, that goes 5,460, then 1,840, then one prime: 641.</li>
+      <li><strong>Angle around the center.</strong> The tree normally gives each prime a slice of its parent’s wedge, so families stay together. The “Angle around the center” menu can instead place each child by its size within that wedge, turn every prime p radians, which draws the polar prime spiral with its arms and rays, or put each prime on the spoke of its remainder mod m, where the spokes fill evenly as Dirichlet proved.</li>
       <li><strong>Primes in cryptography.</strong> “Only primes used in cryptography” lights the safe primes p = 2q + 1, which Diffie-Hellman relies on, and named primes from RSA and the post-quantum standards, such as 3329, the modulus of ML-KEM. A popup you can drag explains why the largest prime factor of p − 1, the prime each one hangs from, matters for security.</li>
       <li><strong>Spokes from 2.</strong> Only Fermat primes (3, 5, 17, 257, 65537) hang straight from 2, because their p − 1 is a power of 2.</li>
     </ul>
